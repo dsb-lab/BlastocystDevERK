@@ -1,6 +1,6 @@
 # ERK activity during early blastocyst development
 
-This repository contains the code necessary to reproduce the simulation and analysis shown in the reasearch article titled: "TBD". 
+This repository contains the code necessary to reproduce the simulation and analysis shown in the reasearch article titled: "Integration of ERK signaling and transcriptional regulation in earlyembryonic fate decisions". 
 
 ### Data analysis
 
@@ -13,12 +13,7 @@ All segmentations rely on `StarDist` and the `tilesegment` package. See [https:/
 
 ### Simulations
 
-Modeling is performed using mainly the Julia programming language and contained in the `models/models` folder within this repository. A results folder is predefined in `models/results` so the user can save there the resulting figures of the simulations that reproduce the results of the article. In this work, we study 9 models, each contained in its specific folder in `models/models/MODEL_NAME`. The models shown are the following. 
-
-- `bistability`: Simple bistability circuit shown in **Supplementary Figure 2**. 
-- `tristability`: Simple tristability circuit shown in **Supplementary Figure 2**.
-
-These two first models are written in Python. The rest are all written in Julia. 
+Modeling is performed using mainly the Julia programming language and contained in the `models/models` folder within this repository. A results folder is predefined in `models/results` so the user can save there the resulting figures of the simulations that reproduce the results of the article. In this work, we study 9 models, each contained in its specific folder in `models/models/MODEL_NAME`:
 
 - `saiz_hadjantonakis_2020`: 3d version of the model shown in [Saiz et al. (2020)]( https://doi.org/10.7554/eLife.56079). The model results are shown in **Figure 2** of this work.
 - `saiz_hadjantonakis_2020_FGFko`: *in silico* FGF knock out of the previous model. The model results are shown in **Figure 3** and **Supplementary Figure 3**.
