@@ -1,0 +1,19 @@
+# Bessonnard et al. (2014) biochemical model
+
+Run `example.jl` or `figure.jl` directly in Julia. Both use `cd(@__DIR__)`, need no arguments, and save under `models/results/bessonnard_2014/`. `example.jl` creates `timeseries.pdf`, `3drender.pdf`, and `fate_progression_example.pdf`. `figure.jl` runs 20 embryos with seeds 2017–2036 and creates `fate_progression.pdf`, `erkdists.pdf`, `summary.csv`, `fates.csv`, and `erk_values.csv`.
+
+The state order is `[NANOG, GATA6, secreted FGF4, active ERK, FGFR2]`. The five equations include NANOG-activated FGF4 secretion, with `vsf=0.6`, `Kaf=5`, and `kdf=0.0825`. None of the equations is multiplied by Tosenberger's `f(t)`. The initial state is `[0, 0, 0.07, 0.25, 2.8]` in this order. The callback receives the local FGF4 perceived by each cell from the shared simulator.
+
+## Sources and verification limit
+
+The [2014 paper](https://doi.org/10.1242/dev.109678) specifies the network, NANOG-stimulated FGF4 synthesis, starting values, and original spatial setup. The four intracellular equations are printed in the [2016 paper by De Mot and coauthors](https://doi.org/10.1016/j.bpj.2015.12.020), which says its model and default parameter values are the same as the earlier Bessonnard work. The [coauthor's published teaching materials](https://didier.gonze.web.ulb.be/AUSSOIS2021/practicals.html) provide the five equations and the numerical parameter set used here. The publisher's 2014 supplementary PDF returned HTTP 403 during this implementation, so the parameter table could not be checked directly against that PDF. The values above are attributed to the coauthor materials and the 2016 paper; they should be checked against the 2014 supplement when it becomes accessible.
+
+As a standalone biochemical check at fixed perceived FGF4 = 0.06, three starting states converged to distinct ICM-like, Epi-like, and PrE-like states after 100 time units (Euler step 0.01). The agent simulation and its plots ran separately; this fixed-FGF4 check does not validate the shared spatial rules.
+
+## Scope of the comparison
+
+Only the biochemical callback and its constants are Bessonnard-specific. The spatial and division model is the repository's `agentsimICM`: it starts from one cell, begins biochemical integration at `N_start=20`, ends at `Nmax=50`, and uses its own neighbor and FGF4 perception rules. The original 2014 population model instead has 25 nondividing cells on a periodic 5×5 grid; perceived FGF4 is the mean of the cell and four grid neighbors with fixed cell-specific variability. This implementation uses the existing division perturbation (`sigma_var=0.3`) and has no separate fixed FGF4 perception perturbation. Therefore these runs compare biochemical rules in a shared spatial framework; they do not reproduce the complete 2014 population simulation or its time axis.
+
+`figure.jl` classifies cells with the same tenfold NANOG/GATA6 ratio rule as `tosenberger_2017/figure.jl`: Epi if NANOG is at least tenfold GATA6, PrE for the reverse, and ICM otherwise. This preserves an uncommitted group. The threshold in the 2014 supplement could not be verified; these are explicitly comparison labels. The single embryo's standard `fate_progression_example.pdf` uses the shared simulator's own threshold labels, as in the other examples. Batch figures use the tenfold rule throughout. ERK samples are taken at the first recorded time with 50 cells. `summary.csv` reports lineage counts and the intersection of 30 normalized ERK histogram bins over [0,1] as an overlap coefficient. The histogram and KDE figure retains the same formatting as Tosenberger's.
+
+The 2014 paper excludes cells still undifferentiated at the endpoint from some reported Epi/PrE fractions, treating them as apoptotic. Here the ICM fraction remains explicit and the denominator includes all 50 cells, matching the comparison workflow.

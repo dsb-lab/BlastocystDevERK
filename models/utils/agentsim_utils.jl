@@ -6,7 +6,8 @@ function agentsimICM(model, varsnames, comvarname; h=0.001  #integration time-st
            , Fth=Inf
            , comext=0.0
            , comKO = false
-           , test_cfr=nothing)
+           , test_cfr=nothing
+           , model_with_time=false)
 
     ndivs  = ceil(Int64, log2(Nmax))
     _steps = ceil(Int64, (ndivs*tdiv)/h)
@@ -456,7 +457,7 @@ function agentsimICM(model, varsnames, comvarname; h=0.001  #integration time-st
             fgf  = states[comvaridx][i]
             fgfn = 1
             for j=1:Ncells
-                if j!=1
+                if j!=i # previously was j!=1
                     ij=(i-1)*Nmax+j;
                     if cfate[i] == cfate[j]
                         dvx[i] += F0m[i]*Fx[ij]
@@ -476,7 +477,11 @@ function agentsimICM(model, varsnames, comvarname; h=0.001  #integration time-st
             comstate[i] = !comKO*fgf/fgfn + comext
         end
         #Integrate biochemical model
-        dstates .= model(states, dstates, comstate)
+        if model_with_time
+            dstates .= model(states, dstates, comstate, ct)
+        else
+            dstates .= model(states, dstates, comstate)
+        end
         for var in eachindex(states)
             statesi[var][1:Ncells] .= states[var][1:Ncells] .+ h.*dstates[var][1:Ncells]
         end
@@ -539,10 +544,10 @@ function agentsimICM(model, varsnames, comvarname; h=0.001  #integration time-st
         end
         #F0m .= F0 ./ m #Mass has not changed
         for i=1:Ncells
-            fgf  = states[comvaridx][i]
+            fgf  = statesi[comvaridx][i]
             fgfn = 1
             for j=1:Ncells
-                if j!=1
+                if j!=i # previously was j!=1
                     ij=(i-1)*Nmax+j;
                     if cfate[i] == cfate[j]
                         dvx[i] += F0m[i]*Fx[ij]
@@ -554,7 +559,7 @@ function agentsimICM(model, varsnames, comvarname; h=0.001  #integration time-st
                         dvz[i] += F0red*F0m[i]*Fz[ij]
                     end
                     if FGFrng[ij]==1
-                        fgf  += states[comvaridx][j]
+                        fgf  += statesi[comvaridx][j]
                         fgfn += 1
                     end
                 end
@@ -562,7 +567,11 @@ function agentsimICM(model, varsnames, comvarname; h=0.001  #integration time-st
             comstate[i] = !comKO*fgf/fgfn + comext
         end
         #Integrate biochemical model
-        dstates .= model(statesi, dstatesi, comstate)
+        if model_with_time
+            dstatesi .= model(statesi, dstatesi, comstate, ct + h)
+        else
+            dstatesi .= model(statesi, dstatesi, comstate)
+        end
         for var in eachindex(states)
             states[var][1:Ncells]  .= states[var][1:Ncells] .+ h2.*(dstates[var][1:Ncells] .+ dstatesi[var][1:Ncells])
         end 
@@ -741,7 +750,7 @@ function agentsimICM_ESCs(model, varsnames, comvarname; h=0.001  #integration ti
     , NESCs = 0.0
     , fixedFGF=0.0)
 
-    NmaxESC = Nmax + NESCs
+    NmaxESC = Nmax + Int(NESCs)
     ndivs  = ceil(Int64, log2(NmaxESC))
     _steps = ceil(Int64, (ndivs*tdiv)/h)
     times  = Vector{Float64}()
@@ -859,7 +868,7 @@ function agentsimICM_ESCs(model, varsnames, comvarname; h=0.001  #integration ti
     Ncells   = 1
     Ncurrent = Ncells
     Nstart   = round(Int, (N_start+NESCs) + Nstartsd*rand(nor))
-    ESC_cell_ids = Vector{Int64}(range(Nstart-NESCs-1, Nstart))
+    ESC_cell_ids = collect((Nstart-Int(NESCs)+1):Nstart)
     
     ct   = h
     nextdiv[1] = (ndiv[1] - sdiv + rnu1*2.0*sdiv)*tdiv
@@ -1194,10 +1203,10 @@ function agentsimICM_ESCs(model, varsnames, comvarname; h=0.001  #integration ti
         Fzidx[idx] = Fxabs[idx]>Fth
     end
     for i=1:Ncells
-        fgf  = states[comvaridx][i]
+        fgf  = i in ESC_cell_ids ? fixedFGF : states[comvaridx][i]
         fgfn = 1
         for j=1:Ncells
-            if j!=1
+            if j!=i # previously was j!=1
                 ij=(i-1)*NmaxESC+j;
                 if cfate[i] == cfate[j]
                     dvx[i] += F0m[i]*Fx[ij]
@@ -1209,7 +1218,7 @@ function agentsimICM_ESCs(model, varsnames, comvarname; h=0.001  #integration ti
                     dvz[i] += F0red*F0m[i]*Fz[ij]
                 end
                 if FGFrng[ij]==1
-                    if i <= NESCs
+                    if j in ESC_cell_ids
                         fgf += fixedFGF
                     else
                         fgf += states[comvaridx][j]
@@ -1284,10 +1293,10 @@ function agentsimICM_ESCs(model, varsnames, comvarname; h=0.001  #integration ti
     end
     #F0m .= F0 ./ m #Mass has not changed
     for i=1:Ncells
-        fgf  = states[comvaridx][i]
+        fgf  = i in ESC_cell_ids ? fixedFGF : statesi[comvaridx][i]
         fgfn = 1
         for j=1:Ncells
-            if j!=1
+            if j!=i # previously was j!=1
                 ij=(i-1)*NmaxESC+j;
                 if cfate[i] == cfate[j]
                     dvx[i] += F0m[i]*Fx[ij]
@@ -1299,10 +1308,10 @@ function agentsimICM_ESCs(model, varsnames, comvarname; h=0.001  #integration ti
                     dvz[i] += F0red*F0m[i]*Fz[ij]
                 end
                 if FGFrng[ij]==1
-                    if i <= NESCs
+                    if j in ESC_cell_ids
                         fgf += fixedFGF
                     else
-                        fgf += states[comvaridx][j]
+                        fgf += statesi[comvaridx][j]
                     end
                     fgfn += 1
                 end
@@ -1311,7 +1320,7 @@ function agentsimICM_ESCs(model, varsnames, comvarname; h=0.001  #integration ti
         comstate[i] = !comKO*fgf/fgfn + comext
     end
     #Integrate biochemical model
-    dstates .= model(statesi, dstatesi, comstate)
+    dstatesi .= model(statesi, dstatesi, comstate)
     for var in eachindex(states)
         states[var][1:Ncells]  .= states[var][1:Ncells] .+ h2.*(dstates[var][1:Ncells] .+ dstatesi[var][1:Ncells])
     end 
