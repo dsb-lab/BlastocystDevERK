@@ -3,6 +3,8 @@ gr()
 using KernelDensity
 using LaTeXStrings
 using Random
+using Statistics
+using Printf
 import PyPlot
 using PyCall
 
@@ -47,6 +49,7 @@ include("utils/model_utils.jl")
 
 rr = findfirst.(isequal.(unique(results.totals)), [results.totals])
 N=20
+base_seed = 2017
 tots = results.totals[rr]
 FDPmat  = zeros(N,length(tots))
 FEPImat = zeros(N,length(tots))
@@ -54,9 +57,12 @@ FPREmat = zeros(N,length(tots))
 
 global ERK_EPI = Vector{Float64}()
 global ERK_PrE = Vector{Float64}()
+ERK_EPI_by_embryo = Vector{Vector{Float64}}()
+ERK_PrE_by_embryo = Vector{Vector{Float64}}()
 
 for n=1:N
     println(n)
+    Random.seed!(base_seed + n - 1)
     _results = agentsimICM( ERK_model_3, ["NANOG", "GATA6", "FGF", "ERK", "FGFR2"], "FGF"
                         , h=0.001  #integration time-step
                         , mh=0.001   #data measuring time-step
@@ -69,11 +75,109 @@ for n=1:N
     FEPImat[n,:] .= _results.fEPI[_rr]./_tots
     FPREmat[n,:] .= _results.fPRE[_rr]./_tots
 
-    _ERK_EPI = var_distribution(_results, "ERK", 1, N_start+5)
-    _ERK_PrE = var_distribution(_results, "ERK", 2, N_start+5)
+    _ERK_EPI = filter(isfinite, var_distribution(_results, "ERK", 1, N_start+5))
+    _ERK_PrE = filter(isfinite, var_distribution(_results, "ERK", 2, N_start+5))
+    push!(ERK_EPI_by_embryo, _ERK_EPI)
+    push!(ERK_PrE_by_embryo, _ERK_PrE)
     global ERK_EPI = [ERK_EPI; _ERK_EPI]
     global ERK_PrE = [ERK_PrE; _ERK_PrE]
 end
+
+# Each model cell contributes its existing post-N_start+5 mean ERK value.
+# Both populations use 30 bins spanning their pooled range; each histogram
+# is normalized separately before summing the minimum probability per bin.
+function normalized_bin_probabilities(values, edges)
+    isempty(values) && return nothing
+    counts = zeros(Float64, length(edges) - 1)
+    for value in values
+        bin = clamp(searchsortedlast(edges, value), 1, length(counts))
+        counts[bin] += 1
+    end
+    return counts ./ length(values)
+end
+
+function erk_overlap(epi, pre, edges)
+    epi_probability = normalized_bin_probabilities(epi, edges)
+    pre_probability = normalized_bin_probabilities(pre, edges)
+    (epi_probability === nothing || pre_probability === nothing) && return NaN
+    return sum(min.(epi_probability, pre_probability))
+end
+
+isempty(ERK_EPI) && error("No finite Epi ERK values were generated")
+isempty(ERK_PrE) && error("No finite PrE ERK values were generated")
+low, high = extrema([ERK_EPI; ERK_PrE])
+if low == high
+    low -= 0.5
+    high += 0.5
+end
+bin_edges = collect(range(low, high, length=31))
+overlap = erk_overlap(ERK_EPI, ERK_PrE, bin_edges)
+
+# Resample whole embryos, retaining all cells within each sampled embryo.
+bootstrap_rng = MersenneTwister(2718)
+bootstrap_overlaps = Float64[]
+for _ in 1:2000
+    sampled_epi = Float64[]
+    sampled_pre = Float64[]
+    for embryo in rand(bootstrap_rng, 1:N, N)
+        append!(sampled_epi, ERK_EPI_by_embryo[embryo])
+        append!(sampled_pre, ERK_PrE_by_embryo[embryo])
+    end
+    if !isempty(sampled_epi) && !isempty(sampled_pre)
+        push!(bootstrap_overlaps, erk_overlap(sampled_epi, sampled_pre, bin_edges))
+    end
+end
+isempty(bootstrap_overlaps) && error("Embryo bootstrap produced no valid comparisons")
+ci_low, ci_high = quantile(bootstrap_overlaps, [0.025, 0.975])
+
+open(joinpath(save_dir, "erk_values.csv"), "w") do io
+    println(io, "embryo,fate,ERK")
+    for embryo in 1:N
+        for value in ERK_EPI_by_embryo[embryo]
+            println(io, embryo, ",Epi,", value)
+        end
+        for value in ERK_PrE_by_embryo[embryo]
+            println(io, embryo, ",PrE,", value)
+        end
+    end
+end
+
+open(joinpath(save_dir, "erk_overlap_summary.csv"), "w") do io
+    println(io, "population,embryos,cells,mean_ERK,median_ERK,sd_ERK,min_ERK,max_ERK,comparison,overlap,ci95_low,ci95_high")
+    for (fate, values) in (("Epi", ERK_EPI), ("PrE", ERK_PrE))
+        println(io, join((fate, N, length(values), mean(values), median(values),
+                          std(values; corrected=false), minimum(values), maximum(values),
+                          "Epi vs PrE", overlap, ci_low, ci_high), ","))
+    end
+end
+
+println("ERK3_FGFR2 model ERK overlap (30 common bins; ", N, " embryos)")
+println("Population   Cells       Mean     Median         SD        Min        Max")
+for (fate, values) in (("Epi", ERK_EPI), ("PrE", ERK_PrE))
+    @printf("%-12s %6d %10.4f %10.4f %10.4f %10.4f %10.4f\n",
+            fate, length(values), mean(values), median(values),
+            std(values; corrected=false), minimum(values), maximum(values))
+end
+println("Epi vs PrE overlap: ", round(overlap, digits=4),
+        " (embryo bootstrap 95% CI: ", round(ci_low, digits=4),
+        "–", round(ci_high, digits=4), ")")
+
+fig_overlap, ax_overlap = PyPlot.subplots(figsize=(8, 5))
+ax_overlap.hist(ERK_EPI, bins=bin_edges, density=true, color="green",
+                alpha=0.3, label="Epi")
+ax_overlap.hist(ERK_PrE, bins=bin_edges, density=true, color="magenta",
+                alpha=0.3, label="PrE")
+ax_overlap.set_xlabel("ERK (model units; mean per cell after N = 25)")
+ax_overlap.set_ylabel("Probability density")
+ax_overlap.set_xlim(low, high)
+ax_overlap.legend()
+ax_overlap.text(0.98, 0.98,
+                "Epi vs PrE OVL = $(round(overlap, digits=3))\n95% CI = [$(round(ci_low, digits=3)), $(round(ci_high, digits=3))]",
+                transform=ax_overlap.transAxes, ha="right", va="top",
+                fontsize=11, bbox=Dict("facecolor" => "white", "alpha" => 0.85, "edgecolor" => "none"))
+fig_overlap.tight_layout()
+fig_overlap.savefig(joinpath(save_dir, "erk_overlap.pdf"))
+PyPlot.close(fig_overlap)
 
 # Calculate the point density
 PyPlot.matplotlib[:rc]("mathtext",fontset="dejavusans")        #computer modern font 
@@ -204,3 +308,10 @@ p = plot(p2,p3,p4,
 
 savepath = joinpath(save_dir, "fate_progression.pdf")
 savefig(p, savepath)
+
+
+p2
+
+FEPI[end]
+FPRE[end]
+FDP[end]
