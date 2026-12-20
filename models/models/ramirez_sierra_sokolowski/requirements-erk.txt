@@ -1,0 +1,9 @@
+# Posterior-loading dependencies in addition to the repository requirements.
+sbi==0.19.2
+nflows==0.14
+pyro-ppl==1.8.6
+pyknos==0.15.1
+pyro-api==0.1.2
+arviz==0.16.1
+xarray==2023.1.0
+xarray-einstats==0.6.0

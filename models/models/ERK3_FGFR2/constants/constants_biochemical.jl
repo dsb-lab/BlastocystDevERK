@@ -7,7 +7,7 @@ const ane = 3.0 * l2
 const ag  = 3.0 * l
 const af  = 2.5 * l
 const ae  = 2.5 * 10.0
-const afr = 0.0 * l
+const afr = 0.3 * l
 
 const dn = 1.0 * l
 const dg = 1.0 * l
